@@ -12,7 +12,10 @@ public struct ContentView: View {
     @FocusState private var isSearchFocused: Bool
     /// 侧栏是否接管 ↑↓。点过侧栏后为 true，点搜索框或详情区后交还方向键。
     @State private var isSidebarKeyActive = false
+    /// 侧栏选中块的滑动：选中背景在行与行之间做几何过渡。
+    @Namespace private var sidebarSelectionNS
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
 
     public init(store: UpdateStore, openSettings: (() -> Void)? = nil, initialQuery: String = "") {
         self.store = store
@@ -63,7 +66,8 @@ public struct ContentView: View {
                 SidebarNavRow(
                     nav: nav,
                     count: count(for: nav),
-                    isSelected: selection == nav
+                    isSelected: selection == nav,
+                    selectionNS: sidebarSelectionNS
                 ) {
                     select(nav)
                 }
@@ -98,7 +102,7 @@ public struct ContentView: View {
     }
 
     private func select(_ nav: SidebarNav) {
-        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
+        withAnimation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.82)) {
             selection = nav
         }
         isSidebarKeyActive = true
@@ -115,7 +119,7 @@ public struct ContentView: View {
 
         let target = selection.advanced(by: offset)
         guard target != selection else { return }
-        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
+        withAnimation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.82)) {
             selection = target
         }
     }
@@ -123,20 +127,43 @@ public struct ContentView: View {
     // MARK: - 详情列
 
     private var detailColumn: some View {
+        content
+            .safeAreaInset(edge: .top, spacing: 0) { topChrome }
+            .safeAreaInset(edge: .bottom, spacing: 0) { actionBar }
+    }
+
+    /// 工具栏与横幅共用一层毛玻璃；列表从它下面滚过去，形成「内容在 chrome 下」的层次。
+    private var topChrome: some View {
         VStack(spacing: 0) {
             toolbar
-            Divider()
             if let notice = store.recoveryNotice {
                 recoveryBanner(notice)
-                Divider()
             }
             if case .updateAvailable(let release) = store.selfStatus {
                 selfUpdateBanner(release)
-                Divider()
             }
-            content
-            Divider()
-            actionBar
+        }
+        .background(.ultraThinMaterial)
+        .overlay(alignment: .bottom) { chromeEdge(edge: .bottom) }
+    }
+
+    /// 材质边缘的 1px 细线，朝内容一侧再补 14pt 渐隐，避免出现硬切边。
+    private func chromeEdge(edge: VerticalEdge) -> some View {
+        ZStack(alignment: edge == .bottom ? .bottom : .top) {
+            LinearGradient(
+                colors: edge == .bottom
+                    ? [Color(nsColor: .windowBackgroundColor), .clear]
+                    : [.clear, Color(nsColor: .windowBackgroundColor)],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .frame(height: 14)
+            .offset(y: edge == .bottom ? 14 : -14)
+            .allowsHitTesting(false)
+
+            Rectangle()
+                .fill(Color.primary.opacity(0.07))
+                .frame(height: 1)
         }
     }
 
@@ -281,6 +308,11 @@ public struct ContentView: View {
                 )
         )
         .frame(width: 170)
+        .shadow(
+            color: UpdraftStyle.accent.opacity(isSearchFocused ? 0.18 : 0),
+            radius: 6
+        )
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: isSearchFocused)
         .onExitCommand { query = "" }
         .background(
             // 零尺寸的隐藏按钮只为接住 ⌘F。放在视图里而不是 .commands，是为了不把
@@ -373,6 +405,21 @@ public struct ContentView: View {
             .overlay(
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
                     .stroke(Color.primary.opacity(0.055), lineWidth: 0.8)
+            )
+            // 顶边内高光：让列表卡片有一点上沿受光的感觉，不改变任何尺寸。
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(
+                        LinearGradient(
+                            colors: [
+                                Color.white.opacity(colorScheme == .dark ? 0.06 : 0.55),
+                                .clear
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        ),
+                        lineWidth: 0.8
+                    )
             )
             .shadow(color: .black.opacity(0.05), radius: 12, y: 3)
         }
@@ -478,7 +525,8 @@ public struct ContentView: View {
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 9)
-        .background(.bar)
+        .background(.ultraThinMaterial)
+        .overlay(alignment: .top) { chromeEdge(edge: .top) }
     }
 
     private var actionBarSummary: String {
@@ -494,6 +542,7 @@ private struct SidebarNavRow: View {
     let nav: SidebarNav
     let count: Int
     let isSelected: Bool
+    let selectionNS: Namespace.ID
     let action: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -557,7 +606,9 @@ private struct SidebarNavRow: View {
     private var rowBackground: some View {
         let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)
         if isSelected {
-            shape.fill(UpdraftStyle.accent.opacity(0.14))
+            shape
+                .fill(UpdraftStyle.accent.opacity(0.14))
+                .matchedGeometryEffect(id: "sidebar-selection", in: selectionNS)
         } else if isHovering {
             shape.fill(Color.primary.opacity(0.06))
         } else {
