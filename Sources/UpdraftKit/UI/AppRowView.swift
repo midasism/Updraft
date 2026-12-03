@@ -244,6 +244,30 @@ struct AppRowView: View {
 
     @ViewBuilder
     private var trailing: some View {
+        if showsStatus {
+            status
+                .transition(.scale(scale: 0.92).combined(with: .opacity))
+                .animation(
+                    reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.72),
+                    value: finishedState
+                )
+        } else if case .updateAvailable = update.result {
+            actionView
+        }
+    }
+
+    /// 只有这几种终态 / 运行态占用固定状态位，pending 仍然露出升级按钮。
+    private var showsStatus: Bool {
+        if isUpgrading { return true }
+        guard let state = finishedState else { return false }
+        switch state {
+        case .succeeded, .failed, .skipped: return true
+        case .pending, .running: return false
+        }
+    }
+
+    @ViewBuilder
+    private var status: some View {
         if isUpgrading {
             HStack(spacing: 7) {
                 ProgressView()
@@ -270,23 +294,26 @@ struct AppRowView: View {
             Label(reason, systemImage: "minus.circle")
                 .font(.system(size: 11))
                 .foregroundStyle(.secondary)
-        } else if case .updateAvailable = update.result {
-            switch action {
-            case .homebrew, .replaceBundle:
-                Button(action.buttonTitle) { store.startUpgrade(update) }
-                    .buttonStyle(UpgradeButtonStyle())
-                    .disabled(store.job?.isRunning == true)
+        }
+    }
 
-            case .openInstaller, .openDownload:
-                Button(action.buttonTitle) { store.openDownload(for: update) }
-                    .controlSize(.small)
-                    .disabled(store.job?.isRunning == true)
+    @ViewBuilder
+    private var actionView: some View {
+        switch action {
+        case .homebrew, .replaceBundle:
+            Button(action.buttonTitle) { store.startUpgrade(update) }
+                .buttonStyle(UpgradeButtonStyle())
+                .disabled(store.job?.isRunning == true)
 
-            case .manual:
-                Text("—")
-                    .font(.system(size: 12))
-                    .foregroundStyle(.tertiary)
-            }
+        case .openInstaller, .openDownload:
+            Button(action.buttonTitle) { store.openDownload(for: update) }
+                .controlSize(.small)
+                .disabled(store.job?.isRunning == true)
+
+        case .manual:
+            Text("—")
+                .font(.system(size: 12))
+                .foregroundStyle(.tertiary)
         }
     }
 }
