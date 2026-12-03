@@ -11,12 +11,6 @@ enum UpdraftStyle {
         startPoint: .topLeading,
         endPoint: .bottomTrailing
     )
-
-    static let versionGradient = LinearGradient(
-        colors: [Color(red: 0.90, green: 0.48, blue: 0.10), Color(red: 0.95, green: 0.34, blue: 0.23)],
-        startPoint: .leading,
-        endPoint: .trailing
-    )
 }
 
 /// 升级主按钮：渐变填充 + 按下回弹。系统 `.borderedProminent` 只有一个平色，
@@ -43,7 +37,7 @@ struct UpgradeButtonStyle: ButtonStyle {
     }
 }
 
-/// 操作条上的渐变进度条。系统线性进度只有一个平色，这里用胶囊 + 渐变保持同一套强调色。
+/// 操作条上的进度条。整窗只保留主按钮一处渐变，这里用胶囊 + 纯强调色。
 struct GradientProgressBar: View {
     let value: Double
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -53,7 +47,7 @@ struct GradientProgressBar: View {
             ZStack(alignment: .leading) {
                 Capsule().fill(Color.secondary.opacity(0.18))
                 Capsule()
-                    .fill(UpdraftStyle.accentGradient)
+                    .fill(UpdraftStyle.accent)
                     .frame(width: max(geo.size.width * min(max(value, 0), 1), value > 0 ? 4 : 0))
             }
         }
@@ -105,17 +99,9 @@ struct AppRowView: View {
             icon
 
             VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 5) {
-                    Text(update.app.name)
-                        .font(.system(size: 13.5, weight: .medium))
-                        .lineLimit(1)
-                    if update.result.release?.edSignature != nil, update.app.canVerifySignature {
-                        Label("已签名", systemImage: "checkmark.seal.fill")
-                            .font(.system(size: 10, weight: .medium))
-                            .foregroundStyle(.green)
-                            .help("更新源提供 Ed25519 签名，安装前会校验")
-                    }
-                }
+                Text(update.app.name)
+                    .font(.system(size: 13, weight: .medium))
+                    .lineLimit(1)
                 metadata
             }
 
@@ -128,9 +114,7 @@ struct AppRowView: View {
         .background(rowBackground)
         .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .onHover { hovering in
-            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
-                isHovering = hovering
-            }
+            isHovering = hovering
         }
         .accessibilityElement(children: .contain)
         .contextMenu {
@@ -155,48 +139,48 @@ struct AppRowView: View {
         HStack(spacing: 6) {
             if let release = update.result.release {
                 Text(release.upgradeFrom(actualVersion: update.app.currentVersion))
+                    .font(.system(size: 12))
+                    .monospacedDigit()
                     .foregroundStyle(.secondary)
                 Image(systemName: "arrow.right")
-                    .font(.system(size: 9, weight: .semibold))
+                    .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(.tertiary)
                 Text(release.version)
-                    .fontWeight(.semibold)
-                    .foregroundStyle(UpdraftStyle.versionGradient)
+                    .font(.system(size: 12, weight: .semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(UpdraftStyle.accent)
                 if let size = release.size, size > 0 {
                     Text("·")
                         .foregroundStyle(.tertiary)
                     Text(AppUpdate.formatBytes(size))
-                        .foregroundStyle(.secondary)
+                        .font(.system(size: 11))
+                        .monospacedDigit()
+                        .foregroundStyle(.tertiary)
                 }
                 if let actual = update.app.currentVersion, release.hasStaleLedger(actualVersion: actual) {
                     Text("实际已装 \(actual)")
+                        .font(.system(size: 11))
+                        .monospacedDigit()
                         .foregroundStyle(.orange)
                 }
+                Text("· \(update.app.source.badge)")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.tertiary)
             } else {
                 Text(update.detailText)
+                    .font(.system(size: 12))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
-            Text(update.app.source.badge)
-                .font(.system(size: 10, weight: .medium))
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 5)
-                .padding(.vertical, 1)
-                .background(Color.secondary.opacity(0.09), in: Capsule())
         }
-        .font(.system(size: 11.5))
         .lineLimit(1)
     }
 
+    /// 行本身透明，悬停时只铺一层极淡的底色，不再有卡片外壳。
     private var rowBackground: some View {
-        RoundedRectangle(cornerRadius: 10, style: .continuous)
-            .fill(Color(nsColor: .controlBackgroundColor))
-            .overlay(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .stroke(isHovering ? UpdraftStyle.accent.opacity(0.24) : Color.primary.opacity(0.055), lineWidth: 0.8)
-            )
-            .shadow(color: .black.opacity(isHovering ? 0.11 : 0.045), radius: isHovering ? 9 : 3, y: isHovering ? 3 : 1)
-            .offset(y: isHovering ? -1 : 0)
+        RoundedRectangle(cornerRadius: 8, style: .continuous)
+            .fill(isHovering ? Color.primary.opacity(0.04) : Color.clear)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: isHovering)
     }
 
     private var feedURL: URL? {
@@ -225,6 +209,21 @@ struct AppRowView: View {
         .frame(width: 36, height: 36)
         .clipShape(RoundedRectangle(cornerRadius: 8))
         .shadow(color: .black.opacity(0.12), radius: 2, y: 1)
+        .overlay(alignment: .bottomTrailing) { signatureBadge }
+    }
+
+    /// 签名状态收成图标右下角的小徽章，不再占用标题行。
+    @ViewBuilder
+    private var signatureBadge: some View {
+        if update.result.release?.edSignature != nil, update.app.canVerifySignature {
+            Image(systemName: "checkmark.seal.fill")
+                .font(.system(size: 9, weight: .semibold))
+                .foregroundStyle(.green)
+                .frame(width: 12, height: 12)
+                .background(Circle().fill(Color(nsColor: .controlBackgroundColor)))
+                .help("更新源提供 Ed25519 签名，安装前会校验")
+                .accessibilityLabel("已签名")
+        }
     }
 
     private var iconBackground: Color {

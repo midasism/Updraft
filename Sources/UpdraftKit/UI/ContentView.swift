@@ -86,21 +86,6 @@ public struct ContentView: View {
         }
         .padding(.horizontal, 8)
         .frame(maxHeight: .infinity, alignment: .top)
-        .background(sidebarGlow)
-    }
-
-    /// 侧栏顶部的一抹渐变。它只做品牌识别，不参与任何状态表达。
-    private var sidebarGlow: some View {
-        VStack {
-            LinearGradient(
-                colors: [UpdraftStyle.accentSecondary.opacity(0.13), UpdraftStyle.accent.opacity(0.06), .clear],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-            .frame(height: 150)
-            Spacer()
-        }
-        .allowsHitTesting(false)
     }
 
     private func count(for nav: SidebarNav) -> Int {
@@ -188,6 +173,7 @@ public struct ContentView: View {
                     .font(.system(size: 15, weight: .semibold))
                 Text(toolbarSubtitle)
                     .font(.system(size: 11))
+                    .monospacedDigit()
                     .foregroundStyle(.secondary)
             }
 
@@ -317,8 +303,10 @@ public struct ContentView: View {
                 .foregroundStyle(Color.accentColor)
             Text("Updraft \(release.version) 已发布")
                 .font(.system(size: 12, weight: .medium))
+                .monospacedDigit()
             Text("当前 \(SelfUpdateIdentity.currentShortVersion ?? "未知")")
                 .font(.system(size: 11))
+                .monospacedDigit()
                 .foregroundStyle(.secondary)
             Spacer(minLength: 8)
             Button("查看") { store.presentSelfUpdate() }
@@ -326,13 +314,7 @@ public struct ContentView: View {
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 8)
-        .background(
-            LinearGradient(
-                colors: [UpdraftStyle.accent.opacity(0.12), UpdraftStyle.accentSecondary.opacity(0.05), .clear],
-                startPoint: .leading,
-                endPoint: .trailing
-            )
-        )
+        .background(UpdraftStyle.accent.opacity(0.08))
     }
 
     /// 上一次安装被中断留下的残留被清理/抢救过，如实告知。
@@ -371,8 +353,10 @@ public struct ContentView: View {
             List {
                 ForEach(Array(visibleUpdates.enumerated()), id: \.element.id) { index, update in
                     AppRowView(update: update, store: store)
-                        .listRowInsets(EdgeInsets(top: 3, leading: 6, bottom: 3, trailing: 6))
-                        .listRowSeparator(.hidden)
+                        .listRowInsets(EdgeInsets(top: 2, leading: 10, bottom: 2, trailing: 10))
+                        .listRowSeparator(.visible)
+                        .listRowSeparatorTint(Color.primary.opacity(0.06))
+                        .alignmentGuide(.listRowSeparatorLeading) { _ in 58 }
                         .listRowBackground(Color.clear)
                         .transition(.asymmetric(
                             insertion: .opacity.combined(with: .move(edge: .top)),
@@ -383,7 +367,14 @@ public struct ContentView: View {
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
-            .background(Color(nsColor: .windowBackgroundColor))
+            .padding(10)
+            .background(Color(nsColor: .controlBackgroundColor))
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .stroke(Color.primary.opacity(0.055), lineWidth: 0.8)
+            )
+            .shadow(color: .black.opacity(0.05), radius: 12, y: 3)
         }
     }
 
@@ -417,6 +408,7 @@ public struct ContentView: View {
                 .font(.system(size: 13, weight: .medium))
             Text(noMatchHint)
                 .font(.system(size: 12))
+                .monospacedDigit()
                 .foregroundStyle(.secondary)
             if isFiltering {
                 Button("清除筛选") { query = "" }
@@ -458,6 +450,7 @@ public struct ContentView: View {
             } else {
                 Text(actionBarSummary)
                     .font(.system(size: 11))
+                    .monospacedDigit()
                     .foregroundStyle(.secondary)
             }
 
@@ -516,7 +509,7 @@ private struct SidebarNavRow: View {
                 .foregroundStyle(isSelected ? UpdraftStyle.accent : iconTint)
 
             Text(nav.title)
-                .font(.system(size: 13, weight: isSelected ? .medium : .regular))
+                .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(.primary)
 
             Spacer(minLength: 6)
@@ -564,15 +557,7 @@ private struct SidebarNavRow: View {
     private var rowBackground: some View {
         let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)
         if isSelected {
-            shape
-                .fill(
-                    LinearGradient(
-                        colors: [UpdraftStyle.accent.opacity(0.18), UpdraftStyle.accentSecondary.opacity(0.12)],
-                        startPoint: .leading,
-                        endPoint: .trailing
-                    )
-                )
-                .overlay(shape.stroke(UpdraftStyle.accent.opacity(0.20), lineWidth: 0.8))
+            shape.fill(UpdraftStyle.accent.opacity(0.14))
         } else if isHovering {
             shape.fill(Color.primary.opacity(0.06))
         } else {
