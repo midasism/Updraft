@@ -12,6 +12,9 @@ public struct ContentView: View {
     @FocusState private var isSearchFocused: Bool
     /// 侧栏是否接管 ↑↓。点过侧栏后为 true，点搜索框或详情区后交还方向键。
     @State private var isSidebarKeyActive = false
+    /// chrome 浮在列表上方，用它的实测高度给 List 留透明 inset，行才能从材质下面滚过。
+    @State private var topChromeHeight: CGFloat = 0
+    @State private var actionBarHeight: CGFloat = 0
     /// 侧栏选中块的滑动：选中背景在行与行之间做几何过渡。
     @Namespace private var sidebarSelectionNS
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -127,9 +130,16 @@ public struct ContentView: View {
     // MARK: - 详情列
 
     private var detailColumn: some View {
-        content
-            .safeAreaInset(edge: .top, spacing: 0) { topChrome }
-            .safeAreaInset(edge: .bottom, spacing: 0) { actionBar }
+        ZStack(alignment: .top) {
+            content
+            VStack(spacing: 0) {
+                topChrome
+                Spacer(minLength: 0)
+                actionBar
+            }
+        }
+        .onPreferenceChange(TopChromeHeightKey.self) { topChromeHeight = $0 }
+        .onPreferenceChange(ActionBarHeightKey.self) { actionBarHeight = $0 }
     }
 
     /// 工具栏与横幅共用一层毛玻璃；列表从它下面滚过去，形成「内容在 chrome 下」的层次。
@@ -144,6 +154,11 @@ public struct ContentView: View {
             }
         }
         .background(.ultraThinMaterial)
+        .background(
+            GeometryReader { geo in
+                Color.clear.preference(key: TopChromeHeightKey.self, value: geo.size.height)
+            }
+        )
         .overlay(alignment: .bottom) { chromeEdge(edge: .bottom) }
     }
 
@@ -397,6 +412,13 @@ public struct ContentView: View {
                         .animation(reduceMotion ? nil : .easeOut(duration: 0.24).delay(min(Double(index), 8) * 0.025), value: visibleUpdates.map(\.id))
                 }
             }
+            // 透明 inset：List 仍占满卡片，滚动内容从 chrome 下面经过。
+            .safeAreaInset(edge: .top, spacing: 0) {
+                Color.clear.frame(height: topChromeHeight)
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                Color.clear.frame(height: actionBarHeight)
+            }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
             .padding(10)
@@ -526,6 +548,11 @@ public struct ContentView: View {
         .padding(.horizontal, 18)
         .padding(.vertical, 9)
         .background(.ultraThinMaterial)
+        .background(
+            GeometryReader { geo in
+                Color.clear.preference(key: ActionBarHeightKey.self, value: geo.size.height)
+            }
+        )
         .overlay(alignment: .top) { chromeEdge(edge: .top) }
     }
 
@@ -533,6 +560,21 @@ public struct ContentView: View {
         if store.updates.isEmpty { return "尚未检查" }
         if store.updateCount == 0 { return "全部应用已是最新" }
         return "\(store.updateCount) 个应用可更新"
+    }
+}
+
+/// chrome 的实测高度。List 用透明 inset 留出同样的高度，内容才能从材质下面滚过。
+private struct TopChromeHeightKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
+    }
+}
+
+private struct ActionBarHeightKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
     }
 }
 
