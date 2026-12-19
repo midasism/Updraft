@@ -1,8 +1,9 @@
 import XCTest
 @testable import UpdraftKit
 
-/// Bundle ID 变更的放行规则：只有新旧包 Team ID 相同且非空才允许。
-/// SwitchHosts 4.2.0 → 5.0.3 就是这种合法改名；没有 Team ID 的包不能靠这条放行。
+/// Bundle ID 变更与签名主体变化的放行规则。
+/// SwitchHosts 靠同一 Team ID 改名；zyfun 两边都没有 Team ID，只能靠应用名一致；
+/// Typora 本机是无 Team ID 的旧证书，官方包换成了 Developer ID。
 final class BundleValidatorTests: XCTestCase {
     private var root: URL!
 
@@ -25,6 +26,131 @@ final class BundleValidatorTests: XCTestCase {
         XCTAssertFalse(Installer.allowsBundleIdentifierChange(from: nil, to: nil), "没有 Team ID 不能放行改名")
         XCTAssertFalse(Installer.allowsBundleIdentifierChange(from: "", to: ""))
         XCTAssertFalse(Installer.allowsBundleIdentifierChange(from: nil, to: "J5J6USUX2F"))
+        XCTAssertTrue(
+            Installer.allowsBundleIdentifierChange(
+                from: nil, to: nil, oldName: "zyfun", newName: "zyfun"
+            ),
+            "两边都没有 Team ID 时，应用名一致才允许改 Bundle ID"
+        )
+        XCTAssertFalse(
+            Installer.allowsBundleIdentifierChange(
+                from: nil, to: nil, oldName: "zyfun", newName: "Other"
+            )
+        )
+        XCTAssertFalse(
+            Installer.allowsBundleIdentifierChange(
+                from: nil, to: "9HWK5273G4", oldName: "zyfun", newName: "zyfun"
+            ),
+            "旧包没有 Team ID、新包有 Team ID 时，不能只靠改名放行"
+        )
+    }
+
+    func testIdentityContinuityCoversRenameAndSignerUpgrade() {
+        XCTAssertTrue(
+            Installer.allowsIdentityContinuity(
+                oldBundleID: "SwitchHosts",
+                newBundleID: "net.oldj.switchhosts",
+                oldTeam: "J5J6USUX2F",
+                newTeam: "J5J6USUX2F",
+                oldName: "SwitchHosts",
+                newName: "SwitchHosts",
+                oldAuthority: "Developer ID Application: Yingjie Wu (J5J6USUX2F)",
+                newAuthority: "Developer ID Application: Hangzhou Tongming Technology Company Limited (J5J6USUX2F)",
+                signatureVerified: false
+            )
+        )
+        XCTAssertTrue(
+            Installer.allowsIdentityContinuity(
+                oldBundleID: "com.zyfun.player",
+                newBundleID: "com.github.zyfun",
+                oldTeam: nil,
+                newTeam: nil,
+                oldName: "zyfun",
+                newName: "zyfun",
+                oldAuthority: nil,
+                newAuthority: nil,
+                signatureVerified: false
+            )
+        )
+        XCTAssertTrue(
+            Installer.allowsIdentityContinuity(
+                oldBundleID: "abnerworks.Typora",
+                newBundleID: "abnerworks.Typora",
+                oldTeam: nil,
+                newTeam: "9HWK5273G4",
+                oldName: "Typora",
+                newName: "Typora",
+                oldAuthority: "Antibiotics",
+                newAuthority: "Developer ID Application: Abner Lee (9HWK5273G4)",
+                signatureVerified: false
+            )
+        )
+        XCTAssertFalse(
+            Installer.allowsIdentityContinuity(
+                oldBundleID: "com.example.app",
+                newBundleID: "com.example.app",
+                oldTeam: "AAAAAAAAAA",
+                newTeam: "BBBBBBBBBB",
+                oldName: "App",
+                newName: "App",
+                oldAuthority: "Developer ID Application: Old (AAAAAAAAAA)",
+                newAuthority: "Developer ID Application: New (BBBBBBBBBB)",
+                signatureVerified: false
+            )
+        )
+        XCTAssertFalse(
+            Installer.allowsIdentityContinuity(
+                oldBundleID: "com.zyfun.player",
+                newBundleID: "com.github.zyfun",
+                oldTeam: nil,
+                newTeam: nil,
+                oldName: "zyfun",
+                newName: "Other",
+                oldAuthority: nil,
+                newAuthority: nil,
+                signatureVerified: false
+            )
+        )
+    }
+
+    func testAllowsUpgradeFromUnteamedCertToDeveloperID() {
+        XCTAssertTrue(
+            Installer.allowsSignerTransition(
+                oldTeam: nil,
+                newTeam: "9HWK5273G4",
+                oldAuthority: "Antibiotics",
+                newAuthority: "Developer ID Application: Abner Lee (9HWK5273G4)",
+                signatureVerified: false
+            )
+        )
+        XCTAssertFalse(
+            Installer.allowsSignerTransition(
+                oldTeam: nil,
+                newTeam: nil,
+                oldAuthority: "Antibiotics",
+                newAuthority: "Some Other Self Signed",
+                signatureVerified: false
+            ),
+            "两边都没有 Team ID 时，证书变化仍要拦住"
+        )
+        XCTAssertFalse(
+            Installer.allowsSignerTransition(
+                oldTeam: "AAAAAAAAAA",
+                newTeam: "BBBBBBBBBB",
+                oldAuthority: "Developer ID Application: Old (AAAAAAAAAA)",
+                newAuthority: "Developer ID Application: New (BBBBBBBBBB)",
+                signatureVerified: false
+            )
+        )
+        XCTAssertTrue(
+            Installer.allowsSignerTransition(
+                oldTeam: "AAAAAAAAAA",
+                newTeam: "BBBBBBBBBB",
+                oldAuthority: "Developer ID Application: Old (AAAAAAAAAA)",
+                newAuthority: "Developer ID Application: New (BBBBBBBBBB)",
+                signatureVerified: true
+            )
+        )
     }
 
     func testValidateRejectsBundleIDChangeWhenTeamIDMissing() async throws {
@@ -79,6 +205,90 @@ final class BundleValidatorTests: XCTestCase {
         )
     }
 
+    func testValidateAllowsUnsignedRenameWhenAppNamesMatch() async throws {
+        let oldApp = try makeSignedApp(
+            name: "zyfun", bundleID: "com.zyfun.player", version: "3.3.9", identity: "-", bundleName: "zyfun"
+        )
+        let newApp = try makeSignedApp(
+            name: "zyfun-new", bundleID: "com.github.zyfun", version: "3.4.7", identity: "-", bundleName: "zyfun"
+        )
+        let target = AppInfo(
+            name: "zyfun",
+            bundleID: "com.zyfun.player",
+            path: oldApp,
+            currentVersion: "3.3.9",
+            buildVersion: nil,
+            source: .electron(feedURL: nil)
+        )
+
+        var warnings: [String] = []
+        let version = try await Installer().validate(
+            stagedApp: newApp,
+            target: target,
+            advertisedVersion: "3.4.7",
+            signature: .skipped(reason: "test"),
+            warnings: &warnings
+        )
+        XCTAssertEqual(version, "3.4.7")
+        XCTAssertTrue(warnings.contains(where: { $0.contains("com.github.zyfun") }))
+    }
+
+    func testValidateAllowsTyporaStyleSignerUpgrade() async throws {
+        let source = URL(fileURLWithPath: "/Applications/Typora.app")
+        guard FileManager.default.fileExists(atPath: source.path) else {
+            throw XCTSkip("本机没有 Typora，跳过真实证书升级用例")
+        }
+        let oldIdentity = await Installer.signingIdentity(of: source)
+        guard oldIdentity.teamID == nil, oldIdentity.authority == "Antibiotics" else {
+            throw XCTSkip("本机 Typora 已不是 Antibiotics 旧证书，跳过")
+        }
+
+        let oldApp = root.appendingPathComponent("Typora-old.app", isDirectory: true)
+        try FileManager.default.copyItem(at: source, to: oldApp)
+
+        let dmg = URL(fileURLWithPath: "/tmp/updraft-bundle-audit/pkgs/Typora-1.14.18.dmg")
+        guard FileManager.default.fileExists(atPath: dmg.path) else {
+            throw XCTSkip("没有官方 Typora 安装包，跳过")
+        }
+        let mnt = root.appendingPathComponent("typora-mnt", isDirectory: true)
+        try FileManager.default.createDirectory(at: mnt, withIntermediateDirectories: true)
+        let attach = Process()
+        attach.executableURL = URL(fileURLWithPath: "/usr/bin/hdiutil")
+        attach.arguments = ["attach", "-nobrowse", "-noautoopen", "-readonly", "-mountpoint", mnt.path, dmg.path]
+        try attach.run()
+        attach.waitUntilExit()
+        XCTAssertEqual(attach.terminationStatus, 0)
+        defer {
+            let detach = Process()
+            detach.executableURL = URL(fileURLWithPath: "/usr/bin/hdiutil")
+            detach.arguments = ["detach", mnt.path]
+            try? detach.run()
+            detach.waitUntilExit()
+        }
+
+        let staged = root.appendingPathComponent("Typora-new.app", isDirectory: true)
+        try FileManager.default.copyItem(at: mnt.appendingPathComponent("Typora.app"), to: staged)
+
+        let target = AppInfo(
+            name: "Typora",
+            bundleID: "abnerworks.Typora",
+            path: oldApp,
+            currentVersion: "1.9.4",
+            buildVersion: nil,
+            source: .sparkle(feedURL: URL(string: "https://typora.io/releases/macos.xml"))
+        )
+        var warnings: [String] = []
+        let version = try await Installer().validate(
+            stagedApp: staged,
+            target: target,
+            advertisedVersion: "1.14.18",
+            signature: .skipped(reason: "该应用未公布签名公钥"),
+            warnings: &warnings
+        )
+        XCTAssertEqual(version, "1.14.18")
+        XCTAssertTrue(warnings.contains(where: { $0.contains("Antibiotics") || $0.contains("Developer ID") }))
+    }
+
     func testVerifyInstalledAcceptsRenamedBundleID() async throws {
         let installed = try makeSignedApp(
             name: "SwitchHosts",
@@ -118,7 +328,13 @@ final class BundleValidatorTests: XCTestCase {
         )
     }
 
-    private func makeSignedApp(name: String, bundleID: String, version: String, identity: String) throws -> URL {
+    private func makeSignedApp(
+        name: String,
+        bundleID: String,
+        version: String,
+        identity: String,
+        bundleName: String? = nil
+    ) throws -> URL {
         let app = root.appendingPathComponent("\(name).app", isDirectory: true)
         let macOS = app.appendingPathComponent("Contents/MacOS", isDirectory: true)
         try FileManager.default.createDirectory(at: macOS, withIntermediateDirectories: true)
@@ -135,12 +351,15 @@ final class BundleValidatorTests: XCTestCase {
         clang.waitUntilExit()
         XCTAssertEqual(clang.terminationStatus, 0, "测试用可执行文件编译失败")
 
-        let plist: [String: Any] = [
+        var plist: [String: Any] = [
             "CFBundleIdentifier": bundleID,
             "CFBundleExecutable": name,
             "CFBundleShortVersionString": version,
             "CFBundlePackageType": "APPL"
         ]
+        if let bundleName {
+            plist["CFBundleName"] = bundleName
+        }
         try PropertyListSerialization
             .data(fromPropertyList: plist, format: .xml, options: 0)
             .write(to: app.appendingPathComponent("Contents/Info.plist"))

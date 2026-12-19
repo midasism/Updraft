@@ -200,6 +200,23 @@ final class ElectronFeedTests: XCTestCase {
         )
     }
 
+    func testGenericFeedPrefersAbsoluteFileURLOverBarePath() {
+        // Qoder 的 latest-mac.yml：path 只是文件名，真正能下的是 files[].url 里的版本目录。
+        let text = """
+        version: 0.6.11
+        files:
+          - url: https://static.qoder.com.cn/qoder-app/releases/0.6.11/Qoder-CN-mac-arm64.zip
+            sha512: abc
+            size: 376117203
+        path: Qoder-CN-mac-arm64.zip
+        """
+        let base = URL(string: "https://static.qoder.com.cn/qoder-app/releases")!
+        XCTAssertEqual(
+            ElectronProbe.resolveDownloadURL(in: text, relativeTo: base)?.absoluteString,
+            "https://static.qoder.com.cn/qoder-app/releases/0.6.11/Qoder-CN-mac-arm64.zip"
+        )
+    }
+
     func testLocalOrPrivateURLDetection() {
         XCTAssertTrue(HTTPClient.isLocalOrPrivate(url: URL(string: "http://localhost:8081")!))
         XCTAssertTrue(HTTPClient.isLocalOrPrivate(url: URL(string: "http://127.0.0.1:7890/update")!))
