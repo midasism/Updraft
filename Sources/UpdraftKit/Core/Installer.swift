@@ -360,6 +360,8 @@ public struct Installer: Sendable {
                 signature: signature,
                 warnings: &report.warnings
             )
+            // 合法改名后，磁盘上的新包已经是新 Bundle ID，不能再拿旧 ID 做安装后核对。
+            let stagedBundleID = Self.bundleIdentifier(of: stagedApp) ?? bundleID
 
             // ── 阶段五：备份 ──
             emit(.backingUp, "正在备份 \(app.currentVersion ?? "当前版本")…")
@@ -400,7 +402,7 @@ public struct Installer: Sendable {
             do {
                 await Self.stripQuarantine(target)
                 emit(.verifyingInstall, "正在验证新版本…")
-                try await verifyInstalled(path: target, bundleID: bundleID, expectedVersion: stagedVersion)
+                try await verifyInstalled(path: target, bundleID: stagedBundleID, expectedVersion: stagedVersion)
             } catch {
                 Self.restore(displaced: displaced, to: target)
                 report.rolledBack = true
