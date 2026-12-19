@@ -102,7 +102,7 @@ public struct IncrementalChecker: Sendable {
         }
 
         // 网络探测只针对重新读到的这些包，并且只探这些：范围就是入参，不会再扩散。
-        let probed = await engine.check(apps: fresh.map(\.app), onProgress: onProgress)
+        let probed = await engine.check(apps: fresh.map(\.app), brewIndex: caskIndex, onProgress: onProgress)
         let byID = Dictionary(probed.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
 
         let refreshed = fresh.map { item in

@@ -9,15 +9,29 @@ public struct BrewCaskIndex: Sendable {
     public let installedTokens: [String]
     /// 只提供命令行工具、没有 .app 产物的 cask → 已安装版本。例：`ngrok`
     public let binaryOnlyTokens: [String: String]
+    /// 同一次 `brew info` 已经能判定过期与否的 token。缺字段或 `version` 为 `latest` 的不在这里。
+    public let outdatedDecidedTokens: Set<String>
+    /// 上述 token 里，按 `--greedy` 规则判定为过期的那些。
+    public let greedyOutdated: [String: BrewOutdatedCask]
 
     public init(
         appNameToToken: [String: String],
         installedTokens: [String],
-        binaryOnlyTokens: [String: String]
+        binaryOnlyTokens: [String: String],
+        outdatedDecidedTokens: Set<String> = [],
+        greedyOutdated: [String: BrewOutdatedCask] = [:]
     ) {
         self.appNameToToken = appNameToToken
         self.installedTokens = installedTokens
         self.binaryOnlyTokens = binaryOnlyTokens
+        self.outdatedDecidedTokens = outdatedDecidedTokens
+        self.greedyOutdated = greedyOutdated
+    }
+
+    /// 这批 token 都能从索引里直接回答时返回子集；有一个答不了就返回 `nil`，让调用方再问 brew。
+    public func outdated(scopedTo tokens: [String]) -> [String: BrewOutdatedCask]? {
+        guard tokens.allSatisfy({ outdatedDecidedTokens.contains($0) }) else { return nil }
+        return greedyOutdated.filter { tokens.contains($0.key) }
     }
 
     /// 按 `tabularis.app` 这种文件名查 token。
@@ -156,6 +170,7 @@ public enum BrewService {
 
         var appNameToToken: [String: String] = [:]
         var binaryOnly: [String: String] = [:]
+        let judged = greedyOutdated(from: info.casks)
 
         for cask in info.casks {
             guard let token = cask["token"] as? String else { continue }
@@ -184,7 +199,9 @@ public enum BrewService {
         let index = BrewCaskIndex(
             appNameToToken: appNameToToken,
             installedTokens: tokens,
-            binaryOnlyTokens: binaryOnly
+            binaryOnlyTokens: binaryOnly,
+            outdatedDecidedTokens: judged.decided,
+            greedyOutdated: judged.outdated
         )
 
         // 有跳过项时索引要如实反映：跳过的 token 仍在 installedTokens 里（确实装了），
@@ -247,6 +264,35 @@ public enum BrewService {
             }
         }
         return batch
+    }
+
+    /// 用 `brew info` 已经拿到的字段复现 `brew outdated --cask --greedy`。
+    ///
+    /// Homebrew 的规则是：`version` 为 `latest` 时要比下载校验和，JSON 里没有，这种 token 不判定；
+    /// 其余只要账本字符串和 tap 版本字符串不同就算过期。`--greedy` 会把 `auto_updates` 的 cask 也算进去，
+    /// 所以这里不看 `auto_updates`。JSON 里的 `outdated` 字段没带 greedy，不能用。
+    static func greedyOutdated(from casks: [[String: Any]]) -> (decided: Set<String>, outdated: [String: BrewOutdatedCask]) {
+        var decided: Set<String> = []
+        var outdated: [String: BrewOutdatedCask] = [:]
+        for cask in casks {
+            guard let token = cask["token"] as? String else { continue }
+            guard let latestRaw = rawVersion(cask["version"]), latestRaw != "latest",
+                  let installedRaw = rawVersion(cask["installed"]) else { continue }
+            decided.insert(token)
+            guard installedRaw != latestRaw else { continue }
+            outdated[token] = BrewOutdatedCask(
+                installedVersion: normalizedVersion(cask["installed"]),
+                latestVersion: normalizedVersion(cask["version"]) ?? latestRaw
+            )
+        }
+        return (decided, outdated)
+    }
+
+    /// JSON 里的版本可能是字符串，也可能是单元素数组。比较时保留逗号后的修订号，和 brew 自己的字符串比较一致。
+    static func rawVersion(_ value: Any?) -> String? {
+        if let string = value as? String, !string.isEmpty { return string }
+        if let array = value as? [String], let first = array.first, !first.isEmpty { return first }
+        return nil
     }
 
     /// `brew info --json=v2` 的 stdout → cask 数组。解析失败返回 `nil`。

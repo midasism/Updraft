@@ -164,6 +164,25 @@ final class CheckEngineScopeTests: XCTestCase {
         XCTAssertEqual(tokenLog.queries, [["ngrok", "tabularis"]])
     }
 
+    func testIndexAnswersOutdatedWithoutCallingBrew() async {
+        let log = ProbeLog()
+        let tokenLog = TokenLog()
+        let index = BrewCaskIndex(
+            appNameToToken: ["tabularis": "tabularis"],
+            installedTokens: ["tabularis"],
+            binaryOnlyTokens: [:],
+            outdatedDecidedTokens: ["tabularis"],
+            greedyOutdated: ["tabularis": BrewOutdatedCask(installedVersion: "0.36.0", latestVersion: "0.37.0")]
+        )
+        let results = await engine(probeLog: log, tokenLog: tokenLog).check(
+            apps: [makeApp("tabularis", source: .homebrewCask(token: "tabularis"), version: "0.36.0")],
+            brewIndex: index
+        )
+        XCTAssertTrue(tokenLog.queries.isEmpty, "索引已经能判定过期时不该再叫 brew")
+        XCTAssertEqual(results.first?.result.release?.version, "0.37.0")
+        XCTAssertEqual(results.first?.result.release?.ledgerVersion, "0.36.0")
+    }
+
     func testNoBrewQueryWhenNoCaskInRange() async {
         let log = ProbeLog()
         let tokenLog = TokenLog()

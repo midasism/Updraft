@@ -91,7 +91,7 @@ public enum InstallCommand {
             }
         }
 
-        let updates = await CheckEngine().check(apps: apps) { done, total in
+        let updates = await CheckEngine().check(apps: apps, brewIndex: index) { done, total in
             FileHandle.standardError.write(Data("  进度 \(done)/\(total)\r".utf8))
         }
         FileHandle.standardError.write(Data("\n".utf8))

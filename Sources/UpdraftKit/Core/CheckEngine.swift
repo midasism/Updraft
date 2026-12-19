@@ -58,6 +58,7 @@ public struct CheckEngine: Sendable {
     /// brew 侧同样会收窄到这批应用涉及的 cask token 上，不会顺手比一遍全表。
     public func check(
         apps: [AppInfo],
+        brewIndex: BrewCaskIndex? = nil,
         onProgress: (@Sendable (Int, Int) -> Void)? = nil
     ) async -> [AppUpdate] {
         Log.probe.info("开始检查更新，共 \(apps.count) 个应用")
@@ -78,8 +79,16 @@ public struct CheckEngine: Sendable {
             }
         }
 
-        // 一次批量调用拿到所有待更新 cask。逐个 `brew info` 会慢到不可接受。
-        let outdated = brewTokens.isEmpty ? [:] : await brewOutdated(brewTokens)
+        // 全量检查刚跑过 `brew info`，过期与否已经在索引里。再叫一次 `brew outdated` 是重复的。
+        // 索引答不全（没跑过 info、或某个 token 缺字段）时才退回 brew。
+        let outdated: [String: BrewOutdatedCask]?
+        if brewTokens.isEmpty {
+            outdated = [:]
+        } else if let cached = brewIndex?.outdated(scopedTo: brewTokens) {
+            outdated = cached
+        } else {
+            outdated = await brewOutdated(brewTokens)
+        }
         let brewAvailable = !brewTokens.isEmpty ? outdated != nil : true
 
         for app in apps {
