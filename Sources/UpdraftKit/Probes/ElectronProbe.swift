@@ -138,13 +138,7 @@ public struct ElectronProbe: Sendable {
                 return .failed(reason: "\(fileName) 里没有版本号")
             }
 
-            var downloadURL: URL?
-            if let path = Self.yamlValue("path", in: text) {
-                downloadURL = URL(string: path, relativeTo: baseURL)?.absoluteURL
-            }
-            if downloadURL == nil {
-                downloadURL = Self.firstFileURL(in: text, relativeTo: baseURL)
-            }
+            let downloadURL = Self.resolveDownloadURL(in: text, relativeTo: baseURL)
 
             let size = Self.firstFileSize(in: text)
 
@@ -202,6 +196,17 @@ public struct ElectronProbe: Sendable {
         let preferred = pool.first { $0.name.lowercased().contains(archHint) } ?? pool[0]
         guard let url = URL(string: preferred.url) else { return nil }
         return Asset(url: url, size: preferred.size)
+    }
+
+    /// 优先用 `files[].url`：它可以是带版本目录的绝对地址。顶层 `path` 经常只是文件名。
+    static func resolveDownloadURL(in text: String, relativeTo base: URL) -> URL? {
+        if let fileURL = firstFileURL(in: text, relativeTo: base) {
+            return fileURL
+        }
+        if let path = yamlValue("path", in: text) {
+            return URL(string: path, relativeTo: base)?.absoluteURL
+        }
+        return nil
     }
 
     static func yamlValue(_ key: String, in text: String) -> String? {

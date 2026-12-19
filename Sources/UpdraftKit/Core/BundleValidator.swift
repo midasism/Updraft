@@ -17,19 +17,6 @@ extension Installer {
                 "安装包的 Bundle ID 是 空，与目标应用 \(bundleID) 不一致"
             )
         }
-        if stagedBundleID != bundleID {
-            // 合法改名（SwitchHosts → net.oldj.switchhosts）靠同一 Team ID 证明还是同一个开发者。
-            let previous = await Self.signingIdentity(of: target.path)
-            let incoming = await Self.signingIdentity(of: stagedApp)
-            guard Self.allowsBundleIdentifierChange(from: previous.teamID, to: incoming.teamID) else {
-                throw InstallError.validationFailed(
-                    "安装包的 Bundle ID 是 \(stagedBundleID)，与目标应用 \(bundleID) 不一致"
-                )
-            }
-            warnings.append(
-                "Bundle ID 由 \(bundleID) 变为 \(stagedBundleID)，签名主体仍为 \(previous.teamID ?? "")"
-            )
-        }
 
         let stagedVersion = Self.plistValue("CFBundleShortVersionString", in: stagedApp) ?? advertisedVersion
         if let current = target.currentVersion, !current.isEmpty {
@@ -51,36 +38,129 @@ extension Installer {
             warnings.append("严格代码签名校验未通过，已退到普通校验（包完整性仍然有效）")
         }
 
-        // 签名主体一致性：换了个开发者签名是要拦下来的事。
         let previous = await Self.signingIdentity(of: target.path)
         let incoming = await Self.signingIdentity(of: stagedApp)
-
-        if let oldTeam = previous.teamID, !oldTeam.isEmpty, incoming.teamID != oldTeam {
-            if signature.isVerified {
-                warnings.append("签名主体由 \(oldTeam) 变为 \(incoming.teamID ?? "无")，但开发者签名校验已通过")
-            } else {
+        let oldName = Self.plistValue("CFBundleName", in: target.path) ?? target.name
+        let newName = Self.plistValue("CFBundleName", in: stagedApp)
+        guard Self.allowsIdentityContinuity(
+            oldBundleID: bundleID,
+            newBundleID: stagedBundleID,
+            oldTeam: previous.teamID,
+            newTeam: incoming.teamID,
+            oldName: oldName,
+            newName: newName,
+            oldAuthority: previous.authority,
+            newAuthority: incoming.authority,
+            signatureVerified: signature.isVerified
+        ) else {
+            if stagedBundleID != bundleID {
+                throw InstallError.validationFailed(
+                    "安装包的 Bundle ID 是 \(stagedBundleID)，与目标应用 \(bundleID) 不一致"
+                )
+            }
+            if let oldTeam = previous.teamID, !oldTeam.isEmpty, incoming.teamID != oldTeam {
                 throw InstallError.validationFailed(
                     "签名主体发生变化（\(oldTeam) → \(incoming.teamID ?? "无")），且无法校验开发者签名"
                 )
             }
-        } else if previous.teamID == nil, let oldAuthority = previous.authority,
-                  let newAuthority = incoming.authority, oldAuthority != newAuthority {
-            if signature.isVerified {
-                warnings.append("签名证书由「\(oldAuthority)」变为「\(newAuthority)」")
-            } else {
-                throw InstallError.validationFailed(
-                    "签名证书发生变化（\(oldAuthority) → \(newAuthority)），且无法校验开发者签名"
-                )
-            }
+            throw InstallError.validationFailed(
+                "签名证书发生变化（\(previous.authority ?? "无") → \(incoming.authority ?? "无")），且无法校验开发者签名"
+            )
+        }
+        if stagedBundleID != bundleID {
+            let continuity = previous.teamID?.isEmpty == false
+                ? "签名主体仍为 \(previous.teamID ?? "")"
+                : "应用名仍为 \(oldName)"
+            warnings.append("Bundle ID 由 \(bundleID) 变为 \(stagedBundleID)，\(continuity)")
+        }
+        if let oldTeam = previous.teamID, !oldTeam.isEmpty, incoming.teamID != oldTeam {
+            warnings.append(
+                signature.isVerified
+                    ? "签名主体由 \(oldTeam) 变为 \(incoming.teamID ?? "无")，但开发者签名校验已通过"
+                    : "签名主体由 \(oldTeam) 变为 \(incoming.teamID ?? "无")"
+            )
+        } else if previous.teamID == nil,
+                  let oldAuthority = previous.authority,
+                  let newAuthority = incoming.authority,
+                  oldAuthority != newAuthority {
+            warnings.append("签名证书由「\(oldAuthority)」变为「\(newAuthority)」")
         }
 
         return stagedVersion
     }
 
-    /// Bundle ID 变了时，只有新旧包 Team ID 相同且非空才视为同一开发者的合法改名。
-    static func allowsBundleIdentifierChange(from oldTeam: String?, to newTeam: String?) -> Bool {
-        guard let oldTeam, !oldTeam.isEmpty else { return false }
-        return newTeam == oldTeam
+    /// 统一的产品连续性：Bundle ID、Team ID、应用名、签名主体一起判断。
+    static func allowsIdentityContinuity(
+        oldBundleID: String,
+        newBundleID: String,
+        oldTeam: String?,
+        newTeam: String?,
+        oldName: String?,
+        newName: String?,
+        oldAuthority: String?,
+        newAuthority: String?,
+        signatureVerified: Bool
+    ) -> Bool {
+        if oldBundleID != newBundleID {
+            guard allowsBundleIdentifierChange(
+                from: oldTeam, to: newTeam, oldName: oldName, newName: newName
+            ) else { return false }
+        }
+        if let oldTeam, !oldTeam.isEmpty, newTeam != oldTeam {
+            return allowsSignerTransition(
+                oldTeam: oldTeam,
+                newTeam: newTeam,
+                oldAuthority: oldAuthority,
+                newAuthority: newAuthority,
+                signatureVerified: signatureVerified
+            )
+        }
+        if (oldTeam ?? "").isEmpty,
+           let oldAuthority, let newAuthority, oldAuthority != newAuthority {
+            return allowsSignerTransition(
+                oldTeam: oldTeam,
+                newTeam: newTeam,
+                oldAuthority: oldAuthority,
+                newAuthority: newAuthority,
+                signatureVerified: signatureVerified
+            )
+        }
+        return true
+    }
+
+    /// Bundle ID 变了时的连续性：有 Team ID 必须前后相同；两边都没有 Team ID 时，应用名必须一致。
+    static func allowsBundleIdentifierChange(
+        from oldTeam: String?,
+        to newTeam: String?,
+        oldName: String? = nil,
+        newName: String? = nil
+    ) -> Bool {
+        if let oldTeam, !oldTeam.isEmpty {
+            return newTeam == oldTeam
+        }
+        // 旧包没有 Team ID 时，不接受“顺便换成有 Developer ID 的另一个标识”。
+        if let newTeam, !newTeam.isEmpty { return false }
+        guard let oldName, let newName, !oldName.isEmpty else { return false }
+        return oldName == newName
+    }
+
+    /// 签名主体变化：EdDSA 通过可放行；本机无 Team ID、新包是 Developer ID 也视为升到官方签名。
+    static func allowsSignerTransition(
+        oldTeam: String?,
+        newTeam: String?,
+        oldAuthority: String?,
+        newAuthority: String?,
+        signatureVerified: Bool
+    ) -> Bool {
+        if signatureVerified { return true }
+        if let oldTeam, !oldTeam.isEmpty {
+            return newTeam == oldTeam
+        }
+        if let oldAuthority, let newAuthority, oldAuthority != newAuthority {
+            // Typora 这类本机旧证书没有 Team ID，官方包换成 Developer ID，属于可信升级。
+            return !(newTeam ?? "").isEmpty
+        }
+        return true
     }
 
     struct SignatureCheck {
