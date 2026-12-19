@@ -49,7 +49,7 @@ public enum HeadlessCheck {
         print("→ 查询 \(detectable) 项更新…")
 
         let engine = CheckEngine()
-        let results = await engine.check(apps: apps) { done, total in
+        let results = await engine.check(apps: apps, brewIndex: index) { done, total in
             FileHandle.standardError.write(Data("  进度 \(done)/\(total)\r".utf8))
         }
         FileHandle.standardError.write(Data("\n".utf8))

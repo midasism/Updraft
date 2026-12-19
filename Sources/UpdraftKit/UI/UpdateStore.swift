@@ -227,7 +227,7 @@ public final class UpdateStore: ObservableObject {
         let detectable = apps.filter { $0.source.isAutoDetectable }.count
         statusMessage = "正在查询 \(detectable) 个应用的更新…"
 
-        let results = await engine.check(apps: apps) { [weak self] done, total in
+        let results = await engine.check(apps: apps, brewIndex: index) { [weak self] done, total in
             Task { @MainActor in
                 guard let self else { return }
                 self.statusMessage = "正在查询更新… \(done)/\(total)"

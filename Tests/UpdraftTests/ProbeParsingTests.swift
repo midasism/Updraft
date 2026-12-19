@@ -43,6 +43,35 @@ final class AppcastTests: XCTestCase {
         XCTAssertEqual(latest?.downloadURL?.absoluteString, "https://dl-portal.iina.io/IINA.v1.4.4.dmg")
     }
 
+    func testBetaChannelDoesNotBeatTheStableBuild() {
+        // PopClip 的真实形状：Beta 的构建号更大，但正式安装不该被报成可更新。
+        let xml = """
+        <?xml version="1.0" standalone="yes"?>
+        <rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
+            <channel>
+                <title>PopClip</title>
+                <item>
+                    <title>PopClip Build 6373</title>
+                    <sparkle:channel>Beta</sparkle:channel>
+                    <sparkle:version>6373</sparkle:version>
+                    <sparkle:shortVersionString>Build 6373</sparkle:shortVersionString>
+                    <enclosure url="https://example.com/beta.dmg" length="1" />
+                </item>
+                <item>
+                    <title>PopClip 2026.11</title>
+                    <sparkle:version>6285</sparkle:version>
+                    <sparkle:shortVersionString>2026.11</sparkle:shortVersionString>
+                    <enclosure url="https://example.com/stable.dmg" length="1" />
+                </item>
+            </channel>
+        </rss>
+        """
+        let latest = AppcastParser.parse(xml).latestItem()
+        XCTAssertEqual(latest?.shortVersion, "2026.11")
+        XCTAssertEqual(latest?.buildVersion, "6285")
+        XCTAssertNil(latest?.channel)
+    }
+
     func testRejectsItemRequiringNewerSystem() {
         // 把最新版的最低系统要求抬到本机之上，应当退回次新版本。
         let xml = iinaXML.replacingOccurrences(of: "<sparkle:minimumSystemVersion>10.15</sparkle:minimumSystemVersion>",
@@ -182,5 +211,6 @@ final class ElectronFeedTests: XCTestCase {
         XCTAssertFalse(HTTPClient.isLocalOrPrivate(url: URL(string: "https://api.github.com/repos/x/y")!))
         XCTAssertFalse(HTTPClient.isLocalOrPrivate(url: URL(string: "https://updates.example.com/app")!))
         XCTAssertFalse(HTTPClient.isLocalOrPrivate(url: URL(string: "https://172.32.0.1/app")!))
+        XCTAssertEqual(HTTPClient.localRequestTimeout, 0.4)
     }
 }

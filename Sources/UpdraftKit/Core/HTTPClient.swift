@@ -66,6 +66,10 @@ public struct HTTPClient: HTTPFetching, Sendable {
     /// 别再写 `HTTPClient()`。
     public static let shared = HTTPClient()
 
+    /// 内网地址连不上时不该按公网的 10 秒去等。本机局域网里活着的服务远快于这个数；
+    /// 再短会把偶发的慢响应误判成不可达。
+    public static let localRequestTimeout: TimeInterval = 0.4
+
     public let session: URLSession
 
     public init(timeout: TimeInterval = 10) {
@@ -96,7 +100,7 @@ public struct HTTPClient: HTTPFetching, Sendable {
     public func data(from url: URL) async throws -> Data {
         var request = URLRequest(url: url)
         if Self.isLocalOrPrivate(url: url) {
-            request.timeoutInterval = 2.0
+            request.timeoutInterval = Self.localRequestTimeout
         }
         let (data, response) = try await session.data(for: request)
         if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
@@ -109,7 +113,7 @@ public struct HTTPClient: HTTPFetching, Sendable {
     public func response(from url: URL, headers: [String: String]) async throws -> HTTPResponse {
         var request = URLRequest(url: url)
         if Self.isLocalOrPrivate(url: url) {
-            request.timeoutInterval = 2.0
+            request.timeoutInterval = Self.localRequestTimeout
         }
         for (name, value) in headers {
             request.setValue(value, forHTTPHeaderField: name)

@@ -46,6 +46,30 @@ final class BrewServiceTests: XCTestCase {
         XCTAssertEqual(casks[0]["token"] as? String, "mos")
     }
 
+    func testGreedyOutdatedUsesInfoVersionsAndSkipsLatest() {
+        let casks: [[String: Any]] = [
+            ["token": "current", "version": "1.2.0", "installed": "1.2.0"],
+            ["token": "behind", "version": "2.0.0,99", "installed": "1.9.0,88"],
+            ["token": "rolling", "version": "latest", "installed": "latest"],
+            ["token": "blank", "version": "1.0"]
+        ]
+        let judged = BrewService.greedyOutdated(from: casks)
+        XCTAssertEqual(judged.decided, ["current", "behind"])
+        XCTAssertEqual(judged.outdated["behind"]?.installedVersion, "1.9.0")
+        XCTAssertEqual(judged.outdated["behind"]?.latestVersion, "2.0.0")
+        XCTAssertNil(judged.outdated["current"])
+
+        let index = BrewCaskIndex(
+            appNameToToken: [:],
+            installedTokens: ["current", "behind", "rolling"],
+            binaryOnlyTokens: [:],
+            outdatedDecidedTokens: judged.decided,
+            greedyOutdated: judged.outdated
+        )
+        XCTAssertEqual(index.outdated(scopedTo: ["behind"])?["behind"]?.latestVersion, "2.0.0")
+        XCTAssertNil(index.outdated(scopedTo: ["rolling"]), "version 为 latest 时必须退回 brew outdated")
+    }
+
     func testParseCaskInfoRejectsGarbage() {
         XCTAssertNil(BrewService.parseCaskInfo("Error: something broke"))
         XCTAssertNil(BrewService.parseCaskInfo(""))

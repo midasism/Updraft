@@ -15,6 +15,8 @@ public struct AppcastItem: Equatable, Sendable {
     public var edSignature: String?
     public var releaseNotesURL: URL?
     public var minimumSystemVersion: String?
+    /// `sparkle:channel`。空表示默认通道；`Beta` 这类非空值不该压过正式版。
+    public var channel: String?
     /// 该版本提供了几个增量补丁。仅用于展示，不参与下载。
     public var deltaCount: Int
 
@@ -26,6 +28,7 @@ public struct AppcastItem: Equatable, Sendable {
         edSignature: String? = nil,
         releaseNotesURL: URL? = nil,
         minimumSystemVersion: String? = nil,
+        channel: String? = nil,
         deltaCount: Int = 0
     ) {
         self.shortVersion = shortVersion
@@ -35,6 +38,7 @@ public struct AppcastItem: Equatable, Sendable {
         self.edSignature = edSignature
         self.releaseNotesURL = releaseNotesURL
         self.minimumSystemVersion = minimumSystemVersion
+        self.channel = channel
         self.deltaCount = deltaCount
     }
 
@@ -70,9 +74,14 @@ public struct Appcast: Equatable, Sendable {
     }
 
     /// 挑出最新的条目：优先按构建号整数比，回退到点分版本号。
+    ///
+    /// 带 `sparkle:channel` 的条目（PopClip 的 Beta 就是）只给订阅了该通道的人。
+    /// 默认安装走的是没写 channel 的正式版；只有整份 feed 都没有正式版时，才退回通道条目。
     public func latestItem(eligibleFor operatingSystem: OperatingSystemVersion = ProcessInfo.processInfo.operatingSystemVersion) -> AppcastItem? {
         let eligible = items.filter { $0.isEligible(for: operatingSystem) }
-        let pool = eligible.isEmpty ? items : eligible
+        let systemPool = eligible.isEmpty ? items : eligible
+        let stable = systemPool.filter { ($0.channel ?? "").isEmpty }
+        let pool = stable.isEmpty ? systemPool : stable
 
         let withBuild = pool.compactMap { item -> (AppcastItem, Int)? in
             guard let raw = item.buildVersion?.trimmingCharacters(in: .whitespaces), let value = Int(raw) else { return nil }
@@ -233,6 +242,10 @@ public enum AppcastParser {
 
             case "minimumsystemversion":
                 if current != nil, !text.isEmpty { current?.minimumSystemVersion = text }
+
+            case "channel":
+                // RSS 自己的 <channel> 包着所有 item，那时 current 是 nil，不能写进去。
+                if current != nil, !text.isEmpty { current?.channel = text }
 
             case "releasenoteslink":
                 if current != nil, current?.releaseNotesURL == nil, !text.isEmpty,
