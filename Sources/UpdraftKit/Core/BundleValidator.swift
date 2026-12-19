@@ -12,9 +12,22 @@ extension Installer {
         guard let bundleID = target.bundleID else {
             throw InstallError.validationFailed("目标应用没有 Bundle ID")
         }
-        guard let stagedBundleID = Self.bundleIdentifier(of: stagedApp), stagedBundleID == bundleID else {
+        guard let stagedBundleID = Self.bundleIdentifier(of: stagedApp) else {
             throw InstallError.validationFailed(
-                "安装包的 Bundle ID 是 \(Self.bundleIdentifier(of: stagedApp) ?? "空")，与目标应用 \(bundleID) 不一致"
+                "安装包的 Bundle ID 是 空，与目标应用 \(bundleID) 不一致"
+            )
+        }
+        if stagedBundleID != bundleID {
+            // 合法改名（SwitchHosts → net.oldj.switchhosts）靠同一 Team ID 证明还是同一个开发者。
+            let previous = await Self.signingIdentity(of: target.path)
+            let incoming = await Self.signingIdentity(of: stagedApp)
+            guard Self.allowsBundleIdentifierChange(from: previous.teamID, to: incoming.teamID) else {
+                throw InstallError.validationFailed(
+                    "安装包的 Bundle ID 是 \(stagedBundleID)，与目标应用 \(bundleID) 不一致"
+                )
+            }
+            warnings.append(
+                "Bundle ID 由 \(bundleID) 变为 \(stagedBundleID)，签名主体仍为 \(previous.teamID ?? "")"
             )
         }
 
@@ -62,6 +75,12 @@ extension Installer {
         }
 
         return stagedVersion
+    }
+
+    /// Bundle ID 变了时，只有新旧包 Team ID 相同且非空才视为同一开发者的合法改名。
+    static func allowsBundleIdentifierChange(from oldTeam: String?, to newTeam: String?) -> Bool {
+        guard let oldTeam, !oldTeam.isEmpty else { return false }
+        return newTeam == oldTeam
     }
 
     struct SignatureCheck {
