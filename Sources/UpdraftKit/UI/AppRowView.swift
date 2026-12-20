@@ -131,6 +131,13 @@ struct AppRowView: View {
             if update.result.release?.downloadURL != nil {
                 Button("在浏览器中打开下载页") { store.openDownload(for: update) }
             }
+            if case .updateAvailable = update.result {
+                if store.isIgnored(update.app) {
+                    Button("撤销忽略") { store.undoIgnore(for: update.app) }
+                } else {
+                    Button("忽略此更新") { store.ignoreUpdates(for: update.app) }
+                }
+            }
         }
     }
 
@@ -166,6 +173,11 @@ struct AppRowView: View {
                 Text("· \(update.app.source.badge)")
                     .font(.system(size: 11))
                     .foregroundStyle(.tertiary)
+                if store.isIgnored(update.app) {
+                    Text("· 已忽略")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.tertiary)
+                }
             } else {
                 Text(update.detailText)
                     .font(.system(size: 12))
@@ -251,6 +263,9 @@ struct AppRowView: View {
                     reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.72),
                     value: finishedState
                 )
+        } else if store.isIgnored(update.app) {
+            Button("撤销忽略") { store.undoIgnore(for: update.app) }
+                .controlSize(.small)
         } else if case .updateAvailable = update.result {
             actionView
         }

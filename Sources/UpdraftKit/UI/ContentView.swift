@@ -190,9 +190,13 @@ public struct ContentView: View {
     }
 
     /// 侧栏选中项 × 搜索词的交集。
+    ///
+    /// 可更新分组走 `store.updates(in:)`，与数字、通知、菜单栏同一份集合：
+    /// 被忽略的应用留在「全部」里供撤销，但不出现在「可更新」。
     private var visibleUpdates: [AppUpdate] {
         guard let group = selection.group else { return filteredUpdates }
-        return filteredUpdates.filter { $0.group == group }
+        let allowed = Set(store.updates(in: group).map(\.id))
+        return filteredUpdates.filter { allowed.contains($0.id) }
     }
 
     private var isFiltering: Bool { !AppSearch.tokenize(query).isEmpty }
@@ -203,7 +207,9 @@ public struct ContentView: View {
 
     /// 筛选后仍能自动完成的条目数，决定「升级这 N 个」是否出现。
     private var visibleAutomatedCount: Int {
-        UpdateStore.automatedCandidates(in: visibleUpdates.filter { $0.group == .updateAvailable }).count
+        UpdateStore.automatedCandidates(
+            in: visibleUpdates.filter { $0.group == .updateAvailable && !store.isIgnored($0.app) }
+        ).count
     }
 
     // MARK: - 工具条

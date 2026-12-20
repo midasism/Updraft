@@ -41,7 +41,7 @@ public enum InstallCommand {
             $0.app.name.localizedCaseInsensitiveCompare(appName) == .orderedSame
         }) else {
             print("没有找到名为 \(appName) 的应用。可用的可更新项：")
-            for update in context.updates where update.group == .updateAvailable {
+            for update in IgnoreStore().updatable(in: context.updates) {
                 print("  · \(update.app.name)")
             }
             return 1
@@ -51,7 +51,7 @@ public enum InstallCommand {
 
     public static func runAll(dryRun: Bool) async -> Int32 {
         let context = await prepare()
-        let candidates = UpdateStore.automatedCandidates(in: context.updates)
+        let candidates = automatedCandidates(in: context.updates, ignores: IgnoreStore())
         guard !candidates.isEmpty else {
             print("没有可自动升级的条目。")
             return 0
@@ -62,6 +62,11 @@ public enum InstallCommand {
             print("  · \(update.app.name) — \(update.detailText)  [\(update.installAction.buttonTitle)]")
         }
         return await execute(candidates, dryRun: dryRun)
+    }
+
+    /// `--install-all` / `--plan-all` 的候选：可自动完成，且未被忽略。
+    public static func automatedCandidates(in updates: [AppUpdate], ignores: IgnoreStore) -> [AppUpdate] {
+        UpdateStore.automatedCandidates(in: ignores.updatable(in: updates))
     }
 
     // MARK: - 内部

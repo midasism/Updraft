@@ -66,6 +66,9 @@ public final class UpdateStore: ObservableObject {
     @Published public private(set) var isInstallingSelf = false
 
     private let cache: StateCache
+    /// 忽略名单。与检查缓存分开，避免一次全量检查把用户的忽略冲掉。
+    private let ignores: IgnoreStore
+    @Published public private(set) var ignoredPaths: Set<String> = []
     /// 检查引擎。全量扫描与增量刷新共用同一个——两条路径都不该有第二套探测逻辑。
     private let engine: CheckEngine
     private let installer = Installer()
@@ -83,13 +86,15 @@ public final class UpdateStore: ObservableObject {
     public private(set) var lastCheckStartedAt: Date?
 
     public convenience init() {
-        self.init(engine: CheckEngine(), cache: StateCache())
+        self.init(engine: CheckEngine(), cache: StateCache(), ignores: IgnoreStore())
     }
 
     /// 供测试注入假探针与临时缓存文件用。
-    init(engine: CheckEngine, cache: StateCache) {
+    init(engine: CheckEngine, cache: StateCache, ignores: IgnoreStore = IgnoreStore()) {
         self.engine = engine
         self.cache = cache
+        self.ignores = ignores
+        ignoredPaths = ignores.load()
 
         if let snapshot = cache.load() {
             updates = SelfUpdateIdentity.excludingSelf(snapshot.updates)
@@ -117,7 +122,24 @@ public final class UpdateStore: ObservableObject {
     // MARK: - 派生数据
 
     public func updates(in group: UpdateGroup) -> [AppUpdate] {
-        updates.filter { $0.group == group }
+        let rows = updates.filter { $0.group == group }
+        guard group == .updateAvailable else { return rows }
+        return rows.filter { !isIgnored($0.app) }
+    }
+
+    public func isIgnored(_ app: AppInfo) -> Bool {
+        ignoredPaths.contains(IgnoreStore.key(for: app))
+    }
+
+    /// 忽略这个应用的更新：从可更新集合拿掉，直到用户撤销。
+    public func ignoreUpdates(for app: AppInfo) {
+        ignoredPaths.insert(IgnoreStore.key(for: app))
+        ignores.save(ignoredPaths)
+    }
+
+    public func undoIgnore(for app: AppInfo) {
+        ignoredPaths.remove(IgnoreStore.key(for: app))
+        ignores.save(ignoredPaths)
     }
 
     public var updateCount: Int { updates(in: .updateAvailable).count }
@@ -325,6 +347,7 @@ public final class UpdateStore: ObservableObject {
     /// `startUpgrade` 一键启动。两者共用一个状态机，不能在这里再异步启动一次。
     public func requestUpgrade(_ update: AppUpdate) {
         guard job?.isRunning != true else { return }
+        guard !isIgnored(update.app) else { return }
         guard let item = makeItem(from: update), item.isAutomated else {
             openDownload(for: update)
             return
@@ -357,7 +380,8 @@ public final class UpdateStore: ObservableObject {
         // 等价（见 automatedCandidates 的说明），但判前者这层就没法被绕过：将来谁
         // 给 InstallAction 加一个 isAutomated 却生成不出 item 的情形，这里会安静地
         // 什么都不做，而不是弹出一个空的升级面板。
-        let items = Self.automatedCandidates(in: visible ?? updates).compactMap { makeItem(from: $0) }
+        let source = (visible ?? updates).filter { !isIgnored($0.app) }
+        let items = Self.automatedCandidates(in: source).compactMap { makeItem(from: $0) }
         guard !items.isEmpty else { return }
         job = UpgradeJob(items: items)
         Task { await runJob() }

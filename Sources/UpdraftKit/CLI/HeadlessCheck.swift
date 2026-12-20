@@ -57,12 +57,16 @@ public enum HeadlessCheck {
         print("")
         print("════════ 结果 ════════")
 
+        let ignores = IgnoreStore()
+        let ignored = results.filter { ignores.contains($0.app) && $0.group == .updateAvailable }
         let grouped = Dictionary(grouping: results, by: \.group)
         // 失败项在分组上归入"无法自动检测"，这里单独数一遍，避免两处数字对不上。
         let failureCount = results.filter { if case .failed = $0.result { return true } else { return false } }.count
 
         for group in UpdateGroup.allCases {
-            let items = (grouped[group] ?? []).sorted { $0.app.name.localizedStandardCompare($1.app.name) == .orderedAscending }
+            let raw = grouped[group] ?? []
+            let visible = group == .updateAvailable ? updatable(in: results, ignores: ignores) : raw
+            let items = visible.sorted { $0.app.name.localizedStandardCompare($1.app.name) == .orderedAscending }
             var header = "【\(group.title)】\(items.count) 项"
             if group == .unsupported, failureCount > 0 {
                 header += "（其中 \(failureCount) 项是网络或解析失败）"
@@ -81,9 +85,22 @@ public enum HeadlessCheck {
             }
         }
 
+        if !ignored.isEmpty {
+            print("")
+            print("【已忽略】\(ignored.count) 项")
+            for update in ignored.sorted(by: { $0.app.name.localizedStandardCompare($1.app.name) == .orderedAscending }) {
+                print("  · \(update.app.name) — \(update.detailText)")
+            }
+        }
+
         let elapsed = Date().timeIntervalSince(started)
         print("")
         print(String(format: "耗时 %.1f 秒", elapsed))
+    }
+
+    /// `--check` 的「可更新」集合：探测结果去掉忽略名单。
+    public static func updatable(in results: [AppUpdate], ignores: IgnoreStore) -> [AppUpdate] {
+        ignores.updatable(in: results)
     }
 
     /// brew 的报错首行往往一句话就说清了原因，打印出来省得用户瞎猜。
