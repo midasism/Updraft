@@ -34,7 +34,11 @@ public struct UpgradeJob: Identifiable, Sendable {
         /// 这次升级的起点版本。列表行、确认面板、执行结果三处共用同一口径，
         /// 抄三遍必然有一天只改一处。
         public var fromVersion: String {
-            release.upgradeFrom(actualVersion: app.currentVersion)
+            release.displayVersions(for: app).from
+        }
+
+        public var toVersion: String {
+            release.displayVersions(for: app).to
         }
 
         /// 包管理器账本记录的版本与磁盘实际不一致（应用被自己的更新器升过）。
@@ -114,7 +118,7 @@ public struct UpgradeJob: Identifiable, Sendable {
                 id: items[position].id,
                 appName: items[position].app.name,
                 fromVersion: items[position].fromVersion,
-                toVersion: items[position].release.version,
+                toVersion: items[position].toVersion,
                 succeeded: false,
                 summary: "已取消，未执行",
                 backupPath: nil,

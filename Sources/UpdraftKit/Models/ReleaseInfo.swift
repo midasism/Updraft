@@ -82,6 +82,16 @@ public struct ReleaseInfo: Equatable, Codable, Sendable {
         ledgerVersion ?? actualVersion ?? "?"
     }
 
+    /// 列表、安装计划与执行结果共用的版本文案。同一短版本下用构建号区分两端。
+    func displayVersions(for app: AppInfo) -> (from: String, to: String) {
+        let current = upgradeFrom(actualVersion: app.currentVersion)
+        guard Version(current) == Version(version),
+              let oldBuild = app.buildVersion, let newBuild = buildVersion, oldBuild != newBuild else {
+            return (current, version)
+        }
+        return ("\(current) (\(oldBuild))", "\(version) (\(newBuild))")
+    }
+
     /// 账本记录的版本与磁盘上的真实版本是否已经对不上。
     ///
     /// 拿不到任何一边就不判——没有比对基础时宁可不说，也不猜。

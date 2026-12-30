@@ -206,11 +206,12 @@ public struct Installer: Sendable {
         let container = backups.root
             .appendingPathComponent(BackupStore.sanitized(app.bundleID ?? "unknown"), isDirectory: true)
 
+        let versions = release.displayVersions(for: app)
         return Plan(
             appName: app.name,
             bundleID: app.bundleID ?? "未知",
-            fromVersion: app.currentVersion,
-            toVersion: release.version,
+            fromVersion: app.currentVersion == nil ? nil : versions.from,
+            toVersion: versions.to,
             packageKind: release.packageKind,
             downloadSize: release.size,
             sourceHost: release.sourceHost,
@@ -230,11 +231,12 @@ public struct Installer: Sendable {
         options: InstallOptions = .standard,
         onProgress: @escaping @Sendable (Progress) -> Void
     ) async -> Report {
+        let versions = release.displayVersions(for: app)
         var report = Report(
             appName: app.name,
             bundleID: app.bundleID ?? "",
-            fromVersion: app.currentVersion,
-            toVersion: release.version,
+            fromVersion: app.currentVersion == nil ? nil : versions.from,
+            toVersion: versions.to,
             signature: .skipped(reason: "尚未校验")
         )
 
@@ -259,7 +261,7 @@ public struct Installer: Sendable {
             return report
         }
 
-        Log.install.info("开始安装 \(app.name) \(app.currentVersion ?? "?") → \(release.version)")
+        Log.install.info("开始安装 \(app.name) \(versions.from) → \(versions.to)")
 
         // 自更新时目标可能还叫旧名字（`/Applications/AppUpdater.app`）。把替换落到
         // `Updraft.app` 上，顺手完成改名——老用户点一次「升级」就行，不必删了重装。
@@ -357,11 +359,13 @@ public struct Installer: Sendable {
                 stagedApp: stagedApp,
                 target: app,
                 advertisedVersion: release.version,
+                advertisedBuild: release.buildVersion,
                 signature: signature,
                 warnings: &report.warnings
             )
             // 合法改名后，磁盘上的新包已经是新 Bundle ID，不能再拿旧 ID 做安装后核对。
             let stagedBundleID = Self.bundleIdentifier(of: stagedApp) ?? bundleID
+            let stagedBuild = Self.plistValue("CFBundleVersion", in: stagedApp)
 
             // ── 阶段五：备份 ──
             emit(.backingUp, "正在备份 \(app.currentVersion ?? "当前版本")…")
@@ -402,7 +406,9 @@ public struct Installer: Sendable {
             do {
                 await Self.stripQuarantine(target)
                 emit(.verifyingInstall, "正在验证新版本…")
-                try await verifyInstalled(path: target, bundleID: stagedBundleID, expectedVersion: stagedVersion)
+                try await verifyInstalled(
+                    path: target, bundleID: stagedBundleID, expectedVersion: stagedVersion, expectedBuild: stagedBuild
+                )
             } catch {
                 Self.restore(displaced: displaced, to: target)
                 report.rolledBack = true

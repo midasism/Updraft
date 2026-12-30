@@ -3,7 +3,7 @@ import Foundation
 /// 检查结果落盘，冷启动先渲染缓存再后台刷新。
 public struct StateCache: Sendable {
     public struct Snapshot: Codable, Sendable {
-        public let updates: [AppUpdate]
+        public fileprivate(set) var updates: [AppUpdate]
         /// 这份快照的写入时间。增量刷新也会更新它，因此它**不等于**"上次全量检查"。
         public let savedAt: Date
         /// 上一次**全量**检查完成的时间，用于界面展示。
@@ -51,7 +51,22 @@ public struct StateCache: Sendable {
         guard let data = try? Data(contentsOf: fileURL) else { return nil }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        return try? decoder.decode(Snapshot.self, from: data)
+        guard var snapshot = try? decoder.decode(Snapshot.self, from: data) else { return nil }
+
+        // Codable 不经过 AppUpdate.init。旧缓存也要复核同版更新，应用可能已自行升过构建。
+        let scanner = AppScanner()
+        let classifier = AppClassifier(caskIndex: nil)
+        snapshot.updates = snapshot.updates.map { row in
+            guard let release = row.result.release else { return row }
+            var app = row.app
+            if case .sparkle = app.source, let id = app.bundleID,
+               let scanned = scanner.inspect(bundleAt: app.path), scanned.bundleID == id,
+               let current = scanned.currentVersion, Version(current) == Version(release.version) {
+                app = classifier.classify(scanned, trustedFallback: app.source)
+            }
+            return AppUpdate(app: app, result: row.result, checkedAt: row.checkedAt)
+        }
+        return snapshot
     }
 
     public func save(_ snapshot: Snapshot) {

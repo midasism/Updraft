@@ -65,10 +65,14 @@ public enum VersionComparison {
         }
     }
 
+    static func buildNumber(_ value: String?) -> Int? {
+        guard let raw = nonEmpty(value), raw.allSatisfy(\.isNumber) else { return nil }
+        return Int(raw)
+    }
+
     public static func isNewer(latest: Candidate, than current: Candidate) -> Bool {
-        let latestBuild = latest.buildVersion.flatMap { Int($0.trimmingCharacters(in: .whitespaces)) }
-        let currentBuild = current.buildVersion.flatMap { Int($0.trimmingCharacters(in: .whitespaces)) }
-        if let latestBuild, let currentBuild, latestBuild != currentBuild {
+        if let latestBuild = buildNumber(latest.buildVersion),
+           let currentBuild = buildNumber(current.buildVersion), latestBuild != currentBuild {
             return latestBuild > currentBuild
         }
 
