@@ -155,7 +155,7 @@ struct UpgradeSheet: View {
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(item.app.name)
                                     .font(.system(size: 12, weight: .medium))
-                                Text("\(item.fromVersion) → \(item.release.version)")
+                                Text("\(item.fromVersion) → \(item.toVersion)")
                                     .font(.system(size: 11))
                                     .foregroundStyle(.secondary)
                             }
@@ -210,7 +210,7 @@ struct UpgradeSheet: View {
                 HStack(spacing: 10) {
                     Text(item.app.name)
                         .font(.system(size: 13, weight: .medium))
-                    Text("\(item.fromVersion) → \(item.release.version)")
+                    Text("\(item.fromVersion) → \(item.toVersion)")
                         .font(.system(size: 12))
                         .foregroundStyle(.secondary)
                     Spacer()

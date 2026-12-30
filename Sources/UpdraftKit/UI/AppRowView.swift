@@ -145,14 +145,15 @@ struct AppRowView: View {
     private var metadata: some View {
         HStack(spacing: 6) {
             if let release = update.result.release {
-                Text(release.upgradeFrom(actualVersion: update.app.currentVersion))
+                let versions = release.displayVersions(for: update.app)
+                Text(versions.from)
                     .font(.system(size: 12))
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
                 Image(systemName: "arrow.right")
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(.tertiary)
-                Text(release.version)
+                Text(versions.to)
                     .font(.system(size: 12, weight: .semibold))
                     .monospacedDigit()
                     .foregroundStyle(UpdraftStyle.accent)

@@ -6,6 +6,7 @@ extension Installer {
         stagedApp: URL,
         target: AppInfo,
         advertisedVersion: String,
+        advertisedBuild: String? = nil,
         signature: SignatureVerifier.Outcome,
         warnings: inout [String]
     ) async throws -> String {
@@ -18,10 +19,21 @@ extension Installer {
             )
         }
 
-        let stagedVersion = Self.plistValue("CFBundleShortVersionString", in: stagedApp) ?? advertisedVersion
-        if let current = target.currentVersion, !current.isEmpty {
-            guard Version(stagedVersion) > Version(current) else {
+        let packageVersion = Self.plistValue("CFBundleShortVersionString", in: stagedApp)
+        let stagedVersion = packageVersion ?? advertisedVersion
+        let installedVersion = Self.plistValue("CFBundleShortVersionString", in: target.path) ?? target.currentVersion
+        if let current = installedVersion, !current.isEmpty, Version(stagedVersion) <= Version(current) {
+            // 同版必须用两个实际包的构建号证明升级，不能只相信 appcast 或上次扫描。
+            guard case .sparkle = target.source,
+                  let packageVersion, Version(packageVersion) == Version(current),
+                  Version(packageVersion) == Version(advertisedVersion),
+                  let oldBuild = VersionComparison.buildNumber(Self.plistValue("CFBundleVersion", in: target.path)),
+                  let newBuild = VersionComparison.buildNumber(Self.plistValue("CFBundleVersion", in: stagedApp)),
+                  newBuild > oldBuild else {
                 throw InstallError.validationFailed("安装包版本 \(stagedVersion) 不高于当前版本 \(current)")
+            }
+            if let advertisedBuild, VersionComparison.buildNumber(advertisedBuild) != newBuild {
+                throw InstallError.validationFailed("安装包构建号 \(newBuild) 与更新源宣称的 \(advertisedBuild) 不一致")
             }
         }
         if Version(stagedVersion) != Version(advertisedVersion) {
@@ -210,7 +222,7 @@ extension Installer {
         return identity
     }
 
-    func verifyInstalled(path: URL, bundleID: String, expectedVersion: String) async throws {
+    func verifyInstalled(path: URL, bundleID: String, expectedVersion: String, expectedBuild: String? = nil) async throws {
         guard FileManager.default.fileExists(atPath: path.path) else {
             throw InstallError.validationFailed("替换后目标路径不存在")
         }
@@ -220,6 +232,9 @@ extension Installer {
         let version = Self.plistValue("CFBundleShortVersionString", in: path)
         guard let version, Version(version) >= Version(expectedVersion) else {
             throw InstallError.validationFailed("替换后的版本号是 \(version ?? "空")，低于预期")
+        }
+        if let expectedBuild, Self.plistValue("CFBundleVersion", in: path) != expectedBuild {
+            throw InstallError.validationFailed("替换后的构建号与安装包不一致")
         }
         let check = await Self.verifyCodeSignature(path, deep: false)
         guard check.ok else {

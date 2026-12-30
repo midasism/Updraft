@@ -289,6 +289,49 @@ final class BundleValidatorTests: XCTestCase {
         XCTAssertTrue(warnings.contains(where: { $0.contains("Antibiotics") || $0.contains("Developer ID") }))
     }
 
+    func testSameVersionRequiresNewerBuildInActualBundle() async throws {
+        let id = "com.example.test"
+        let old = try makeSignedApp(name: "Old", bundleID: id, version: "5.4.2", identity: "-", build: "55009")
+        let target = AppInfo(
+            name: "Test", bundleID: id, path: old, currentVersion: "5.4.2",
+            buildVersion: "55009", source: .sparkle(feedURL: nil)
+        )
+        let installer = Installer()
+        var warnings: [String] = []
+        let new = try makeSignedApp(name: "New", bundleID: id, version: "5.4.2", identity: "-", build: "55106")
+        let version = try await installer.validate(
+            stagedApp: new, target: target, advertisedVersion: "5.4.2", advertisedBuild: "55106",
+            signature: .skipped(reason: "test"), warnings: &warnings
+        )
+        XCTAssertEqual(version, "5.4.2")
+
+        try await installer.verifyInstalled(path: new, bundleID: id, expectedVersion: version, expectedBuild: "55106")
+        do {
+            try await installer.verifyInstalled(path: old, bundleID: id, expectedVersion: version, expectedBuild: "55106")
+            XCTFail("校验替换结果时应识别留下的旧构建")
+        } catch Installer.InstallError.validationFailed(let reason) {
+            XCTAssertTrue(reason.contains("构建号"))
+        }
+
+        let rejected: [(String, String?)] = [
+            ("5.4.2", "55009"), ("5.4.2", "55008"), ("5.4.2", nil), ("5.4.1", "55106"), ("5.4.2", "55105")
+        ]
+        for (index, pair) in rejected.enumerated() {
+            let staged = try makeSignedApp(
+                name: "Invalid\(index)", bundleID: id, version: pair.0, identity: "-", build: pair.1
+            )
+            do {
+                _ = try await installer.validate(
+                    stagedApp: staged, target: target, advertisedVersion: "5.4.2", advertisedBuild: "55106",
+                    signature: .skipped(reason: "test"), warnings: &warnings
+                )
+                XCTFail("不应放行 \(pair)")
+            } catch Installer.InstallError.validationFailed(let reason) {
+                XCTAssertTrue(reason.contains("不高于") || reason.contains("构建号"))
+            }
+        }
+    }
+
     func testVerifyInstalledAcceptsRenamedBundleID() async throws {
         let installed = try makeSignedApp(
             name: "SwitchHosts",
@@ -333,7 +376,8 @@ final class BundleValidatorTests: XCTestCase {
         bundleID: String,
         version: String,
         identity: String,
-        bundleName: String? = nil
+        bundleName: String? = nil,
+        build: String? = nil
     ) throws -> URL {
         let app = root.appendingPathComponent("\(name).app", isDirectory: true)
         let macOS = app.appendingPathComponent("Contents/MacOS", isDirectory: true)
@@ -360,6 +404,7 @@ final class BundleValidatorTests: XCTestCase {
         if let bundleName {
             plist["CFBundleName"] = bundleName
         }
+        plist["CFBundleVersion"] = build
         try PropertyListSerialization
             .data(fromPropertyList: plist, format: .xml, options: 0)
             .write(to: app.appendingPathComponent("Contents/Info.plist"))
